@@ -93,7 +93,11 @@
           if (!bar) { document.documentElement.classList.remove("pv-collapsed"); toggle.style.display = "none"; return; }
           toggle.style.display = "flex";
           var collapsed = document.documentElement.classList.contains("pv-collapsed");
-          toggle.style.bottom = (collapsed ? 18 : Math.round(window.innerHeight - bar.getBoundingClientRect().top + 10)) + "px";
+          var cc = document.querySelector(".maplibregl-ctrl-top-right");
+          var cr = cc ? cc.getBoundingClientRect() : null;
+          toggle.style.top = (cr && cr.height ? Math.round(cr.bottom + 10) : 146) + "px";
+          var first = cc && cc.firstElementChild;
+          if (first) { var fr = first.getBoundingClientRect(); toggle.style.right = Math.max(2, Math.round(window.innerWidth - (fr.left + fr.width / 2) - 18)) + "px"; }
           toggle.setAttribute("aria-expanded", String(!collapsed));
           toggle.title = collapsed ? "재생 컨트롤 열기" : "재생 컨트롤 접기";
         }
@@ -101,7 +105,7 @@
           toggle = document.createElement("button");
           toggle.type = "button";
           toggle.setAttribute("aria-label", "재생 컨트롤");
-          toggle.style.cssText = "position:fixed;right:12px;bottom:18px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(15,23,42,.85);color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);z-index:9999;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;";
+          toggle.style.cssText = "position:fixed;right:6px;top:146px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(15,23,42,.85);color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);z-index:9999;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;";
           toggle.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg>';
           toggle.addEventListener("click", function () { setCollapsed(!document.documentElement.classList.contains("pv-collapsed")); });
           document.body.appendChild(toggle);
