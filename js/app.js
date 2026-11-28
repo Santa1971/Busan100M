@@ -1,5 +1,5 @@
 // ============================================
-// Busan Galmaetgil 100M - Common App Logic
+// Busan Galmaetgil 100Mile - Common App Logic
 // ============================================
 
 const USE_MOCK = false;  // API 연결 전까지 Mock 데이터 사용
@@ -11,13 +11,13 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzZucjkN7Xil66Q4xRs85M1
 const MOCK_DATA = {
     config: {
         eventDate: '2027-02-28',
-        eventName: '부산 갈맷길 100M',
+        eventName: '부산 갈맷길 100Mile',
         registrationOpen: true,
         maxParticipants: 500
     },
     schedule: [
         { id: 1, time: '15:00', title: '접수 개시', location: '다대포해수욕장', icon: '📋' },
-        { id: 2, time: '16:00', title: '100M 출발', location: '다대포해수욕장', icon: '🏃' },
+        { id: 2, time: '16:00', title: '100Mile 출발', location: '다대포해수욕장', icon: '🏃' },
         { id: 3, time: '19:00', title: 'CP1 컷오프', location: '화명생태공원', icon: '⏰' },
         { id: 4, time: '23:00', title: 'CP2 컷오프', location: '기장군청', icon: '⏰' },
         { id: 5, time: '02:00', title: 'CP3 컷오프', location: '해운대해수욕장', icon: '⏰' },
@@ -33,7 +33,7 @@ const MOCK_DATA = {
         { id: 6, name: '완주 (다대포해수욕장)', km: 100, cutoff: '10:00', lat: 35.0465, lon: 128.9660, elevation: 5 }
     ],
     notices: [
-        { id: 1, date: '2026-01-09', title: '🎉 2026년 대회 참가 신청 오픈!', content: '안녕하세요! 부산 갈맷길 100M 2026 대회 참가 신청이 시작되었습니다. 선착순 500명 마감이오니 서둘러 신청해 주세요! 자세한 내용은 참가 신청 페이지를 확인하세요.', image_url: null },
+        { id: 1, date: '2026-01-09', title: '🎉 2026년 대회 참가 신청 오픈!', content: '안녕하세요! 부산 갈맷길 100Mile 2026 대회 참가 신청이 시작되었습니다. 선착순 500명 마감이오니 서둘러 신청해 주세요! 자세한 내용은 참가 신청 페이지를 확인하세요.', image_url: null },
         { id: 2, date: '2026-01-05', title: '📍 코스 사전 답사 안내', content: '대회 전 코스 사전 답사를 진행합니다.\n\n일시: 1월 20일(토) 오전 9시\n장소: 해운대 해수욕장 집합\n참가비: 무료\n준비물: 운동화, 물, 간식\n\n많은 참여 부탁드립니다!', image_url: null },
         { id: 3, date: '2025-12-28', title: '⚠️ 필수 안전 장비 안내', content: '본 대회는 산악 구간이 포함되어 있어 다음 안전 장비가 필수입니다:\n\n✅ 헤드램프 (야간 구간)\n✅ 호루라기\n✅ 보온용품 (긴급 담요)\n✅ 휴대폰 (완충 상태)\n✅ 최소 1L 물\n\n장비 미비 시 출발이 제한될 수 있습니다.', image_url: null },
         { id: 4, date: '2025-12-20', title: '🏆 2025년 대회 결과 공개', content: '2025년 대회 결과가 공개되었습니다. 결과 페이지에서 확인하세요!', image_url: null }
@@ -47,7 +47,7 @@ const MOCK_DATA = {
     cheers: [
         '아빠 화이팅! 완주하세요! 💪',
         '부산 갈맷길 최고! 🏔️',
-        '100M 도전자들 모두 힘내세요! 🔥',
+        '100Mile 도전자들 모두 힘내세요! 🔥',
         '엄마가 응원해요~ 사랑해! ❤️',
         '포기하지 마세요! 할 수 있어요! 💯',
         '부산 트레일러닝 화이팅! 🏃‍♂️',
