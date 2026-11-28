@@ -61,6 +61,11 @@
                 return Array.prototype.find.call(document.querySelectorAll("button"), function (x) { return /전체\s*화면/.test(x.textContent || ""); });
               }, 1500);
               if (fb) fb.click();
+          // 자동 재생 + 조작줄 접기(작은 버튼으로 다시 열기)
+          await sleep(600);
+          var pl = document.querySelector(".pv-play");
+          if (pl && /재생/.test(pl.getAttribute("aria-label") || "")) pl.click();
+          setCollapsed(true);
             }
             document.addEventListener("click", function (e) {
               var b = e.target.closest ? e.target.closest("button") : null;
@@ -73,6 +78,42 @@
           applyDefaults();
             }, true);
         // 부모 페이지(코스 페이지)에 미리보기 열림/닫힘을 알림 (휴대폰에서 화면 전체로 펼치기 위함)
+        // ---- 재생 조작줄 접기/펼치기 버튼 ----
+        var toggle = null;
+        var st = document.createElement("style");
+        st.textContent = "html.pv-collapsed .pv-bar { display: none !important; }";
+        document.head.appendChild(st);
+        function setCollapsed(on) {
+          document.documentElement.classList.toggle("pv-collapsed", on);
+          placeToggle();
+        }
+        function placeToggle() {
+          if (!toggle) return;
+          var bar = document.querySelector(".pv-bar");
+          if (!bar) { document.documentElement.classList.remove("pv-collapsed"); toggle.style.display = "none"; return; }
+          toggle.style.display = "flex";
+          var collapsed = document.documentElement.classList.contains("pv-collapsed");
+          toggle.style.bottom = (collapsed ? 18 : Math.round(window.innerHeight - bar.getBoundingClientRect().top + 10)) + "px";
+          toggle.setAttribute("aria-expanded", String(!collapsed));
+          toggle.title = collapsed ? "재생 컨트롤 열기" : "재생 컨트롤 접기";
+        }
+        function initToggle() {
+          toggle = document.createElement("button");
+          toggle.type = "button";
+          toggle.setAttribute("aria-label", "재생 컨트롤");
+          toggle.style.cssText = "position:fixed;right:12px;bottom:18px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(15,23,42,.85);color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);z-index:9999;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;";
+          toggle.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg>';
+          toggle.addEventListener("click", function () { setCollapsed(!document.documentElement.classList.contains("pv-collapsed")); });
+          document.body.appendChild(toggle);
+          var pending = false;
+          new MutationObserver(function () {
+            if (pending) return; pending = true;
+            requestAnimationFrame(function () { pending = false; placeToggle(); });
+          }).observe(document.body, { childList: true, subtree: true });
+          window.addEventListener("resize", placeToggle);
+        }
+        initToggle();
+
         function notify(state) {
           try { if (window.parent !== window) window.parent.postMessage({ type: "busan-preview", state: state }, location.origin); } catch (err) {}
         }
