@@ -17,5 +17,16 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // "미리보기" 버튼을 누르면 전체 화면으로 재생 (지원하는 브라우저에서)
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest("button") : null;
+        if (!b || (b.textContent || "").trim() !== "미리보기") return;
+        if (document.fullscreenElement || document.webkitFullscreenElement) return;
+        var el = document.documentElement;
+        var req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) { try { var p = req.call(el); if (p && p.catch) p.catch(function () {}); } catch (err) {} }
+      }, true);
+    </script>
   </body>
 </html>
