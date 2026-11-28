@@ -69,8 +69,17 @@
                 var el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
                 if (req) { try { var p = req.call(el); if (p && p.catch) p.catch(function () {}); } catch (err) {} }
               }
-              applyDefaults();
+              notify("open");
+          applyDefaults();
             }, true);
+        // 부모 페이지(코스 페이지)에 미리보기 열림/닫힘을 알림 (휴대폰에서 화면 전체로 펼치기 위함)
+        function notify(state) {
+          try { if (window.parent !== window) window.parent.postMessage({ type: "busan-preview", state: state }, location.origin); } catch (err) {}
+        }
+        document.addEventListener("click", function (e) {
+          var c = e.target.closest ? e.target.closest("button.pv-close") : null;
+          if (c) notify("close");
+        }, true);
           })();
         </script>
   </body>
