@@ -18,24 +18,60 @@
   <body>
     <div id="root"></div>
     <script>
-          // "미리보기"를 누르면 전체 화면으로 자동 전환
-          document.addEventListener("click", function (e) {
-            var b = e.target.closest ? e.target.closest("button") : null;
-            if (!b || (b.textContent || "").trim() !== "미리보기") return;
-            // 1) 브라우저 전체 화면 (지원하는 환경에서)
-            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-              var el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
-              if (req) { try { var p = req.call(el); if (p && p.catch) p.catch(function () {}); } catch (err) {} }
+          // "미리보기"를 누르면 초기 설정(0.5배속, 10분, 3D, 위성지도, 지도 위 표시 전체)을 맞추고 전체 화면으로 전환
+          (function () {
+            function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+            function until(fn, ms) {
+              var t0 = Date.now();
+              return new Promise(function (res) {
+                (function tick() { var v = fn(); if (v || Date.now() - t0 > ms) return res(v); setTimeout(tick, 100); })();
+              });
             }
-            // 2) 뷰어의 "전체 화면" 보기 (패널이 열린 뒤 버튼이 나타나면 한 번 누름)
-            var tries = 0;
-            var timer = setInterval(function () {
-              tries++;
-              var fb = Array.prototype.find.call(document.querySelectorAll("button"), function (x) { return /전체\s*화면/.test(x.textContent || ""); });
-              if (fb) { clearInterval(timer); fb.click(); }
-              else if (tries > 20) { clearInterval(timer); }
-            }, 100);
-          }, true);
+            function setSelect(sel, val) {
+              var set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+              set.call(sel, val);
+              sel.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+            function isOn(el) { return /(^|\s)on(\s|$)/.test(el.className || ""); }
+            function btnByText(root, txt) {
+              return Array.prototype.find.call(root.querySelectorAll("button"), function (x) { return (x.textContent || "").trim() === txt; });
+            }
+            async function applyDefaults() {
+              var speed = await until(function () { return document.querySelector('select[aria-label="배속"]'); }, 3000);
+              if (!speed) return;
+              setSelect(speed, "0.5");
+              var dur = document.querySelector('select[aria-label="재생 시간"]');
+              if (dur) setSelect(dur, "600");
+              var b3 = btnByText(document, "3D");
+              if (b3 && !isOn(b3)) b3.click();
+              var lb = document.querySelector(".layers-btn");
+              if (lb) {
+                lb.click();
+                var panel = await until(function () { return document.querySelector(".layers-panel"); }, 1500);
+                if (panel) {
+                  var sat = btnByText(panel, "위성");
+                  if (sat && !isOn(sat)) sat.click();
+                  await sleep(200);
+                  Array.prototype.forEach.call(panel.querySelectorAll('input[type="checkbox"]'), function (cb) { if (!cb.checked) cb.click(); });
+                  await sleep(300);
+                }
+                lb.click();
+              }
+              var fb = await until(function () {
+                return Array.prototype.find.call(document.querySelectorAll("button"), function (x) { return /전체\s*화면/.test(x.textContent || ""); });
+              }, 1500);
+              if (fb) fb.click();
+            }
+            document.addEventListener("click", function (e) {
+              var b = e.target.closest ? e.target.closest("button") : null;
+              if (!b || (b.textContent || "").trim() !== "미리보기") return;
+              if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+                var el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+                if (req) { try { var p = req.call(el); if (p && p.catch) p.catch(function () {}); } catch (err) {} }
+              }
+              applyDefaults();
+            }, true);
+          })();
         </script>
   </body>
 </html>
