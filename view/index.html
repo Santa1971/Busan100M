@@ -18,15 +18,24 @@
   <body>
     <div id="root"></div>
     <script>
-      // "미리보기" 버튼을 누르면 전체 화면으로 재생 (지원하는 브라우저에서)
-      document.addEventListener("click", function (e) {
-        var b = e.target.closest ? e.target.closest("button") : null;
-        if (!b || (b.textContent || "").trim() !== "미리보기") return;
-        if (document.fullscreenElement || document.webkitFullscreenElement) return;
-        var el = document.documentElement;
-        var req = el.requestFullscreen || el.webkitRequestFullscreen;
-        if (req) { try { var p = req.call(el); if (p && p.catch) p.catch(function () {}); } catch (err) {} }
-      }, true);
-    </script>
+          // "미리보기"를 누르면 전체 화면으로 자동 전환
+          document.addEventListener("click", function (e) {
+            var b = e.target.closest ? e.target.closest("button") : null;
+            if (!b || (b.textContent || "").trim() !== "미리보기") return;
+            // 1) 브라우저 전체 화면 (지원하는 환경에서)
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+              var el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+              if (req) { try { var p = req.call(el); if (p && p.catch) p.catch(function () {}); } catch (err) {} }
+            }
+            // 2) 뷰어의 "전체 화면" 보기 (패널이 열린 뒤 버튼이 나타나면 한 번 누름)
+            var tries = 0;
+            var timer = setInterval(function () {
+              tries++;
+              var fb = Array.prototype.find.call(document.querySelectorAll("button"), function (x) { return /전체\s*화면/.test(x.textContent || ""); });
+              if (fb) { clearInterval(timer); fb.click(); }
+              else if (tries > 20) { clearInterval(timer); }
+            }, 100);
+          }, true);
+        </script>
   </body>
 </html>
