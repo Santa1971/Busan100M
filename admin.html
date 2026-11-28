@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>관리자 대시보드 | 부산 갈맷길 100M</title>
 <link rel="stylesheet" href="css/styles.css">
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" type="text/javascript"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 <style>
 .admin-container {
     max-width: 1200px;
@@ -200,10 +200,11 @@ document.getElementById('admin-pw').addEventListener('keydown', e => {
 });
 
 function updateStats() {
-    document.getElementById('stat-total').textContent = participants.length;
-    document.getElementById('stat-100m').textContent = participants.filter(p => p.course === '100M').length;
-    document.getElementById('stat-50m').textContent = participants.filter(p => p.course === '50M').length;
-    document.getElementById('stat-checked').textContent = participants.filter(p => p.status === '체크인완료').length;
+    const active = participants.filter(p => p.status !== '취소'); // 취소자는 통계에서 제외
+    document.getElementById('stat-total').textContent = active.length;
+    document.getElementById('stat-100m').textContent = active.filter(p => p.course === '100M').length;
+    document.getElementById('stat-50m').textContent = active.filter(p => p.course === '50M').length;
+    document.getElementById('stat-checked').textContent = active.filter(p => p.status === '체크인완료').length;
 }
 
 function renderList() {
@@ -222,7 +223,7 @@ function renderList() {
                     <span style="color:${p.status === '체크인완료' ? '#22c55e' : '#94a3b8'}">${esc(p.status)}</span>
                 </td>
                 <td style="padding:12px; text-align:right;">
-                    ${p.status !== '체크인완료'
+                    ${(p.status !== '체크인완료' && p.status !== '취소')
                         ? `<button data-checkin="${idx}" class="btn-secondary" style="padding:4px 12px; font-size:0.8rem;">체크인</button>`
                         : ''}
                 </td>
@@ -281,7 +282,13 @@ function startScanner() {
     scannerStarted = true;
     const html5QrCode = new Html5Qrcode("reader");
     const config = { fps: 10, qrbox: { width: 250, height: 250 } };
-    html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess);
+    html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess)
+        .catch(err => {
+            scannerStarted = false;
+            document.getElementById('scan-result').textContent =
+                '카메라를 시작할 수 없습니다. 권한(HTTPS/카메라 허용)을 확인하세요.';
+            console.error(err);
+        });
 }
 
 async function onScanSuccess(decodedText) {
