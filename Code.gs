@@ -124,7 +124,7 @@ function sanitize(str) {
   if (typeof str !== 'string') return str;
   let s = str.trim().slice(0, 500);
   // 스프레드시트 수식 주입 방지
-  if (/^[=@]/.test(s)) s = "'" + s;
+  if (/^[=@+\-\t\r]/.test(s)) s = "'" + s;
   return s.replace(/[<>\"\'&]/g, c => ({
     '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '&': '&amp;'
   }[c]));
@@ -345,12 +345,15 @@ function register(e) {
     const sheet = getSheet(SHEETS.REGISTRATIONS);
     const data = sheet.getDataRange().getValues();
 
+    if (!p.name || !p.phone) {
+      return jsonResponse({ success: false, error: '이름과 전화번호는 필수입니다.' });
+    }
     const name = sanitize(p.name);
     const phone = sanitize(p.phone);
 
     // 중복 신청 확인 (저장된 값은 sanitize 된 상태이므로 같은 방식으로 비교)
     const existingRow = data.slice(1).findIndex(row =>
-      row[1] === name && row[3] === phone && row[8] !== '취소'
+      String(row[1]) === name && String(row[3]) === phone && row[8] !== '취소'
     );
 
     if (existingRow !== -1) {
@@ -373,7 +376,10 @@ function register(e) {
       '신청완료'
     ];
 
-    sheet.appendRow(row);
+    // 전화번호 등이 숫자로 자동 변환되어 앞자리 0이 사라지는 것을 막기 위해 텍스트 서식으로 기록
+    const target = sheet.getRange(sheet.getLastRow() + 1, 1, 1, row.length);
+    target.setNumberFormats([['yyyy-MM-dd HH:mm:ss', '@', '@', '@', '@', '@', '@', '@', '@']]);
+    target.setValues([row]);
     return jsonResponse({ success: true, message: '참가 신청이 완료되었습니다.' });
   } finally {
     lock.releaseLock();
@@ -482,7 +488,10 @@ function updateStatus(e) {
   const data = sheet.getDataRange().getValues();
 
   for (let i = 1; i < data.length; i++) {
-    if (data[i][1] === name && data[i][3] === phone) {
+    if (String(data[i][1]) === String(name) && String(data[i][3]) === String(phone)) {
+      if (data[i][8] === '취소' && status === '체크인완료') {
+        return jsonResponse({ success: false, error: '취소된 신청은 체크인할 수 없습니다.' });
+      }
       sheet.getRange(i + 1, 9).setValue(status);
       return jsonResponse({ success: true });
     }
