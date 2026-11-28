@@ -113,8 +113,8 @@
         </section>
 
         <!-- 3D Course Preview -->
-        <section style="padding:0 24px 32px; max-width:1200px; margin:0 auto;">
-            <div class="glass-card" style="padding:24px;">
+        <section id="pv3d-section" style="padding:0 24px 32px; max-width:1200px; margin:0 auto;">
+            <div id="pv3d-card" class="glass-card" style="padding:24px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
                     <h3 style="font-size:1.25rem;">🏔️ 3D 코스 미리보기</h3>
                     <a href="view/?c=busan-100mile&back=%2Fcourse.html" target="_blank" rel="noopener" class="btn-secondary" style="padding:8px 16px; font-size:0.875rem;">전체 화면으로 열기 ↗</a>
@@ -122,9 +122,34 @@
                 <p style="font-size:0.875rem; color:var(--slate-400); margin-bottom:16px;">
                     3D 지형과 경사도 색상 고도 프로필로 코스를 미리 살펴보세요. 대회 당일 내 위치 확인과 네비게이션은 위의 📍 현재 위치 · 🧭 내비게이션 버튼과 아래 코스 지도를 이용하세요.
                 </p>
-                <iframe src="view/?c=busan-100mile" title="부산 갈맷길 100Mile 3D 코스 미리보기" loading="lazy" style="width:100%; height:70vh; min-height:480px; border:0; border-radius:12px; background:#0f172a;" allow="fullscreen"></iframe>
+                <iframe id="pv3d-frame" src="view/?c=busan-100mile" title="부산 갈맷길 100Mile 3D 코스 미리보기" loading="lazy" style="width:100%; height:70vh; min-height:480px; border:0; border-radius:12px; background:#0f172a;" allow="fullscreen"></iframe>
             </div>
         </section>
+        <style>
+            /* 3D 코스 미리보기: 반응형 */
+            #pv3d-card { backdrop-filter: none; -webkit-backdrop-filter: none; } /* fixed 전체화면 펼침이 카드 기준이 되지 않도록 */
+            @media (max-width: 768px) {
+                #pv3d-section { padding: 0 12px 24px !important; }
+                #pv3d-card { padding: 12px !important; }
+                #pv3d-frame { height: 80vh !important; height: 80svh !important; min-height: 440px !important; border-radius: 10px !important; }
+            }
+            #pv3d-frame.pv-expanded { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; border-radius: 0 !important; z-index: 5000 !important; }
+            body.pv-lock { overflow: hidden; }
+        </style>
+        <script>
+            // 휴대폰(768px 이하)에서 3D 미리보기를 누르면 화면 전체로 펼치고, 닫으면 원래대로 되돌림
+            window.addEventListener("message", function (e) {
+                if (e.origin !== location.origin) return;
+                var m = e.data;
+                if (!m || m.type !== "busan-preview") return;
+                var f = document.getElementById("pv3d-frame");
+                if (!f) return;
+                var on = m.state === "open" && window.matchMedia("(max-width: 768px)").matches;
+                f.classList.toggle("pv-expanded", on);
+                document.body.classList.toggle("pv-lock", on);
+            });
+        </script>
+
 
         <!-- Map -->
         <section style="padding:0 24px 32px; max-width:1200px; margin:0 auto;">
