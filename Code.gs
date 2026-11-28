@@ -1,12 +1,18 @@
 /**
- * Busan Galmaetgil 100M - Google Apps Script Backend
+ * Busan Galmaetgil 100M - Google Apps Script Backend (security-hardened)
  * Deploy as Web App for API access
+ *
+ * ── 필수 설정 (한 번만) ───────────────────────────────────────────
+ * Apps Script 편집기 > 프로젝트 설정 > 스크립트 속성 에 아래 값을 추가하세요.
+ *   SPREADSHEET_ID  : 대상 구글 시트 ID
+ *   ADMIN_PASSWORD  : 관리자 비밀번호 (새로 만든 긴 값. 코드/깃에 절대 쓰지 말 것)
+ * (HASH_SALT 는 첫 사용 시 자동 생성됩니다.)
+ * ──────────────────────────────────────────────────────────────────
  */
 
 // ============================================
 // CONFIGURATION
 // ============================================
-const SPREADSHEET_ID = '1_aR99HL1KCYi6rZmCLCveGICiI4NgjcMpy2v0kLCfOw'; // Replace with actual ID
 const SHEETS = {
   CONFIG: 'Config',
   NOTICES: 'Notices',
@@ -19,11 +25,79 @@ const SHEETS = {
   POSTS: 'Posts'
 };
 
+const ALLOWED_STATUS = ['신청완료', '체크인완료', '취소'];
+
+// ============================================
+// SECURITY HELPERS
+// ============================================
+function prop(name) {
+  return PropertiesService.getScriptProperties().getProperty(name);
+}
+
+function getSpreadsheetId() {
+  const id = prop('SPREADSHEET_ID');
+  if (!id) throw new Error('Server not configured');
+  return id;
+}
+
+function sha256(text) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8);
+  return Utilities.base64Encode(bytes);
+}
+
+function getSalt() {
+  const props = PropertiesService.getScriptProperties();
+  let salt = props.getProperty('HASH_SALT');
+  if (!salt) {
+    salt = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('HASH_SALT', salt);
+  }
+  return salt;
+}
+
+// 게시글/카풀 비밀번호 해시 저장 ('h:' 접두사로 구분)
+function hashPw(pw) {
+  return 'h:' + sha256(getSalt() + String(pw || ''));
+}
+
+// 해시 저장분과 기존 평문 저장분 둘 다 비교 (기존 데이터 호환)
+function matchPw(input, stored) {
+  if (!input || stored === undefined || stored === null || stored === '') return false;
+  stored = String(stored);
+  if (stored.indexOf('h:') === 0) return hashPw(input) === stored;
+  return stored === String(input);
+}
+
+// 시도 횟수 제한: 윈도우(초) 안에 max 회를 넘기면 예외
+function throttle(key, max, seconds) {
+  const cache = CacheService.getScriptCache();
+  const k = 'rl_' + sha256(key).slice(0, 40);
+  const n = Number(cache.get(k) || 0);
+  if (n >= max) throw new Error('Too many attempts. Please try again later.');
+  cache.put(k, String(n + 1), seconds);
+}
+
+// 관리자 검증: 성공 시 true, 실패 시 false (연속 실패 시 잠금)
+function verifyAdmin(password) {
+  const cache = CacheService.getScriptCache();
+  if (Number(cache.get('admin_fail') || 0) >= 5) {
+    throw new Error('Locked. Try again later.');
+  }
+  const stored = prop('ADMIN_PASSWORD');
+  const ok = !!stored && !!password && sha256(String(password)) === sha256(stored);
+  if (!ok) {
+    cache.put('admin_fail', String(Number(cache.get('admin_fail') || 0) + 1), 600);
+  } else {
+    cache.remove('admin_fail');
+  }
+  return ok;
+}
+
 // ============================================
 // UTILITY FUNCTIONS
 // ============================================
 function getSheet(name) {
-  return SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(name);
+  return SpreadsheetApp.openById(getSpreadsheetId()).getSheetByName(name);
 }
 
 function sheetToJSON(sheet) {
@@ -37,9 +111,21 @@ function sheetToJSON(sheet) {
   });
 }
 
+// 응답에서 제외할 열(비밀번호 등)을 뺀 JSON
+function sheetToJSONWithout(sheet, hiddenCols) {
+  return sheetToJSON(sheet).map(row => {
+    const copy = Object.assign({}, row);
+    hiddenCols.forEach(c => delete copy[c]);
+    return copy;
+  });
+}
+
 function sanitize(str) {
   if (typeof str !== 'string') return str;
-  return str.replace(/[<>\"\'&]/g, c => ({
+  let s = str.trim().slice(0, 500);
+  // 스프레드시트 수식 주입 방지
+  if (/^[=@]/.test(s)) s = "'" + s;
+  return s.replace(/[<>\"\'&]/g, c => ({
     '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '&': '&amp;'
   }[c]));
 }
@@ -50,7 +136,7 @@ function jsonResponse(data) {
 }
 
 // ============================================
-// GET HANDLERS
+// GET HANDLERS (공개 데이터만. 관리자 기능은 GET으로 제공하지 않음)
 // ============================================
 function doGet(e) {
   const action = e.parameter.action;
@@ -77,8 +163,6 @@ function doGet(e) {
         return getPosts();
       case 'getInitialData':
         return getInitialData();
-      case 'getAdminData':
-        return getAdminData(e.parameter.password);
       default:
         return jsonResponse({ error: 'Invalid action' });
     }
@@ -104,21 +188,14 @@ function getInitialData() {
       .setMimeType(ContentService.MimeType.JSON);
   }
 
-  // Fetch all needed data
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const ss = SpreadsheetApp.openById(getSpreadsheetId());
 
-  // Config
   const configData = ss.getSheetByName(SHEETS.CONFIG).getDataRange().getValues();
   const config = {};
   configData.slice(1).forEach(row => config[row[0]] = row[1]);
 
-  // Notices
   const notices = sheetToJSON(ss.getSheetByName(SHEETS.NOTICES));
-
-  // Schedule
   const schedule = sheetToJSON(ss.getSheetByName(SHEETS.SCHEDULE));
-
-  // Checkpoints
   const checkpoints = sheetToJSON(ss.getSheetByName(SHEETS.CHECKPOINTS));
 
   const result = {
@@ -136,47 +213,44 @@ function getInitialData() {
 }
 
 function getNotices() {
-  const data = sheetToJSON(getSheet(SHEETS.NOTICES));
-  return jsonResponse(data);
+  return jsonResponse(sheetToJSON(getSheet(SHEETS.NOTICES)));
 }
 
 function getCheckpoints() {
-  const data = sheetToJSON(getSheet(SHEETS.CHECKPOINTS));
-  return jsonResponse(data);
+  return jsonResponse(sheetToJSON(getSheet(SHEETS.CHECKPOINTS)));
 }
 
 function getSchedule() {
-  const data = sheetToJSON(getSheet(SHEETS.SCHEDULE));
-  return jsonResponse(data);
+  return jsonResponse(sheetToJSON(getSheet(SHEETS.SCHEDULE)));
 }
 
 function getCheers() {
   const sheet = getSheet(SHEETS.CHEERS);
   const data = sheet.getDataRange().getValues();
-  // Skip header row, return only message column
-  const cheers = data.slice(1).map(row => row[0]).filter(msg => msg && msg.trim());
+  const cheers = data.slice(1).map(row => row[0]).filter(msg => msg && String(msg).trim());
   return jsonResponse(cheers);
 }
 
 function getCarpool() {
-  const data = sheetToJSON(getSheet(SHEETS.CARPOOL));
-  // Mask phone numbers for privacy
+  // 비밀번호 열은 절대 내보내지 않고, 연락처는 마스킹
+  const data = sheetToJSONWithout(getSheet(SHEETS.CARPOOL), ['password']);
   const masked = data.map(item => ({
     ...item,
-    contact: item.contact ? item.contact.replace(/(\d{3})-?\d{4}-?(\d{4})/, '$1-****-$2') : ''
+    contact: item.contact ? String(item.contact).replace(/(\d{3})-?\d{4}-?(\d{4})/, '$1-****-$2') : ''
   }));
   return jsonResponse(masked);
 }
 
-// Secure: Requires name + phone last 4 digits
+// 이름 + 전화번호 뒷 4자리 필요. 시도 횟수 제한. 최소 정보만 반환.
 function checkStatus(name, phone4) {
   if (!name || !phone4) {
     return jsonResponse({ error: 'Name and phone4 required' });
   }
+  throttle('checkStatus:' + name, 5, 900);
 
   const data = sheetToJSON(getSheet(SHEETS.REGISTRATIONS));
   const match = data.find(r =>
-    r.name === name && r.phone && r.phone.slice(-4) === phone4
+    r.name === sanitize(name) && r.phone && String(r.phone).slice(-4) === String(phone4)
   );
 
   if (match) {
@@ -184,19 +258,19 @@ function checkStatus(name, phone4) {
       found: true,
       status: match.status || '신청완료',
       course: match.course,
-      birth: match.birth,
-      phone: match.phone,
       timestamp: match.timestamp
+      // birth / 전체 전화번호는 반환하지 않음
     });
   }
   return jsonResponse({ found: false });
 }
 
-// Secure: Requires name + phone last 4 digits
+// 이름 + 전화번호 뒷 4자리 필요. 시도 횟수 제한.
 function getResult(name, phone4) {
   if (!name || !phone4) {
     return jsonResponse({ error: 'Name and phone4 required' });
   }
+  throttle('getResult:' + name, 5, 900);
 
   const data = sheetToJSON(getSheet(SHEETS.RESULTS));
   const match = data.find(r =>
@@ -216,16 +290,17 @@ function getResult(name, phone4) {
 }
 
 function getPosts() {
-  const data = sheetToJSON(getSheet(SHEETS.POSTS));
-  // Sort by id descending (newest first)
+  // 비밀번호 열은 응답에서 제외
+  const data = sheetToJSONWithout(getSheet(SHEETS.POSTS), ['password']);
   data.sort((a, b) => b.id - a.id);
   return jsonResponse(data);
 }
 
+// ============================================
+// ADMIN (POST 전용, 서버에서 비밀번호 검증)
+// ============================================
 function getAdminData(password) {
-  // Use a simple password for this demo.
-  // In production, implement a more robust auth or use a different script access level.
-  if (password !== 'admin_secret_key') {
+  if (!verifyAdmin(password)) {
     return jsonResponse({ error: 'Unauthorized' });
   }
   const registrations = sheetToJSON(getSheet(SHEETS.REGISTRATIONS));
@@ -252,6 +327,8 @@ function doPost(e) {
         return cancelRegistration(e);
       case 'updateStatus':
         return updateStatus(e);
+      case 'getAdminData':
+        return getAdminData(e.parameter.password);
       default:
         return jsonResponse({ error: 'Invalid action' });
     }
@@ -262,37 +339,45 @@ function doPost(e) {
 
 function register(e) {
   const p = e.parameter;
-  const sheet = getSheet(SHEETS.REGISTRATIONS);
-  const data = sheet.getDataRange().getValues();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getSheet(SHEETS.REGISTRATIONS);
+    const data = sheet.getDataRange().getValues();
 
-  // Check for duplicate registration (same name + phone)
-  const existingRow = data.slice(1).findIndex(row =>
-    row[1] === p.name && row[3] === p.phone && row[8] !== '취소'
-  );
+    const name = sanitize(p.name);
+    const phone = sanitize(p.phone);
 
-  if (existingRow !== -1) {
-    return jsonResponse({
-      success: false,
-      error: '이미 신청된 정보입니다. 신청현황 조회에서 확인해주세요.',
-      duplicate: true
-    });
+    // 중복 신청 확인 (저장된 값은 sanitize 된 상태이므로 같은 방식으로 비교)
+    const existingRow = data.slice(1).findIndex(row =>
+      row[1] === name && row[3] === phone && row[8] !== '취소'
+    );
+
+    if (existingRow !== -1) {
+      return jsonResponse({
+        success: false,
+        error: '이미 신청된 정보입니다. 신청현황 조회에서 확인해주세요.',
+        duplicate: true
+      });
+    }
+
+    const row = [
+      new Date(),
+      name,
+      sanitize(p.birth),
+      phone,
+      sanitize(p.course),
+      sanitize(p.bloodType),
+      sanitize(p.emergencyContact),
+      sanitize(p.emergencyPhone),
+      '신청완료'
+    ];
+
+    sheet.appendRow(row);
+    return jsonResponse({ success: true, message: '참가 신청이 완료되었습니다.' });
+  } finally {
+    lock.releaseLock();
   }
-
-  // Sanitize all inputs
-  const row = [
-    new Date(),
-    sanitize(p.name),
-    sanitize(p.birth),
-    sanitize(p.phone),
-    sanitize(p.course),
-    sanitize(p.bloodType),
-    sanitize(p.emergencyContact),
-    sanitize(p.emergencyPhone),
-    '신청완료'
-  ];
-
-  sheet.appendRow(row);
-  return jsonResponse({ success: true, message: '참가 신청이 완료되었습니다.' });
 }
 
 function cancelRegistration(e) {
@@ -300,15 +385,15 @@ function cancelRegistration(e) {
   if (!name || !phone4) {
     return jsonResponse({ success: false, error: '이름과 전화번호 뒷자리가 필요합니다.' });
   }
+  throttle('cancel:' + name, 5, 900);
 
+  const safeName = sanitize(name);
   const sheet = getSheet(SHEETS.REGISTRATIONS);
   const data = sheet.getDataRange().getValues();
 
-  // Find the row (col 1 = name, col 3 = phone - match last 4 digits)
   for (let i = 1; i < data.length; i++) {
-    const phone = data[i][3] || '';
-    if (data[i][1] === name && phone.slice(-4) === phone4 && data[i][8] !== '취소') {
-      // Update status to '취소' (column 9, index 8)
+    const phone = String(data[i][3] || '');
+    if (data[i][1] === safeName && phone.slice(-4) === String(phone4) && data[i][8] !== '취소') {
       sheet.getRange(i + 1, 9).setValue('취소');
       return jsonResponse({ success: true, message: '신청이 취소되었습니다.' });
     }
@@ -319,6 +404,9 @@ function cancelRegistration(e) {
 
 function submitCarpool(e) {
   const p = e.parameter;
+  if (!p.password) {
+    return jsonResponse({ success: false, error: '비밀번호가 필요합니다.' });
+  }
   const sheet = getSheet(SHEETS.CARPOOL);
 
   const row = [
@@ -328,7 +416,7 @@ function submitCarpool(e) {
     sanitize(p.contact),
     sanitize(p.seats),
     sanitize(p.time),
-    sanitize(p.password) // Hashed in production
+    hashPw(p.password) // 해시로 저장
   ];
 
   sheet.appendRow(row);
@@ -337,11 +425,13 @@ function submitCarpool(e) {
 
 function deleteCarpool(e) {
   const { id, password } = e.parameter;
+  throttle('deleteCarpool:' + id, 5, 900);
+
   const sheet = getSheet(SHEETS.CARPOOL);
   const data = sheet.getDataRange().getValues();
 
   for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(id) && data[i][6] === password) {
+    if (String(data[i][0]) === String(id) && matchPw(password, data[i][6])) {
       sheet.deleteRow(i + 1);
       return jsonResponse({ success: true });
     }
@@ -351,45 +441,60 @@ function deleteCarpool(e) {
 
 function submitPost(e) {
   const p = e.parameter;
-  const sheet = getSheet(SHEETS.POSTS);
-  const data = sheet.getDataRange().getValues();
-  const nextId = data.length > 1 ? Math.max(...data.slice(1).map(r => r[0] || 0)) + 1 : 1;
+  if (!p.password) {
+    return jsonResponse({ success: false, error: '비밀번호가 필요합니다.' });
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getSheet(SHEETS.POSTS);
+    const data = sheet.getDataRange().getValues();
+    const nextId = data.length > 1 ? Math.max(...data.slice(1).map(r => r[0] || 0)) + 1 : 1;
 
-  const row = [
-    nextId,
-    sanitize(p.nickname),
-    sanitize(p.title),
-    sanitize(p.content),
-    p.password,
-    new Date().toISOString().split('T')[0],
-    0  // views
-  ];
+    const row = [
+      nextId,
+      sanitize(p.nickname),
+      sanitize(p.title),
+      sanitize(p.content),
+      hashPw(p.password), // 해시로 저장
+      new Date().toISOString().split('T')[0],
+      0 // views
+    ];
 
-  sheet.appendRow(row);
-  return jsonResponse({ success: true, message: '글이 등록되었습니다.' });
+    sheet.appendRow(row);
+    return jsonResponse({ success: true, message: '글이 등록되었습니다.' });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
+// 관리자 전용: 비밀번호 검증 후에만 상태 변경
 function updateStatus(e) {
-  const { name, phone, status } = e.parameter;
+  const { name, phone, status, password } = e.parameter;
+  if (!verifyAdmin(password)) {
+    return jsonResponse({ success: false, error: 'Unauthorized' });
+  }
+  if (ALLOWED_STATUS.indexOf(status) === -1) {
+    return jsonResponse({ success: false, error: 'Invalid status' });
+  }
+
   const sheet = getSheet(SHEETS.REGISTRATIONS);
   const data = sheet.getDataRange().getValues();
 
-  // The phone sent here is full phone number
   for (let i = 1; i < data.length; i++) {
-    if (data[i][1] === name && data[i][3] === phone) { // Name & Phone match
-      sheet.getRange(i + 1, 9).setValue(status); // Update Status col (index 8, 1-based is 9)
+    if (data[i][1] === name && data[i][3] === phone) {
+      sheet.getRange(i + 1, 9).setValue(status);
       return jsonResponse({ success: true });
     }
   }
   return jsonResponse({ success: false, error: 'Not found' });
 }
 
-
 // ============================================
 // SETUP FUNCTION - Run once to create sheets
 // ============================================
 function setupSpreadsheet() {
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const ss = SpreadsheetApp.openById(getSpreadsheetId());
 
   const sheetsConfig = {
     'Config': ['Key', 'Value'],
