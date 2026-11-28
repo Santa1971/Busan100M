@@ -10,7 +10,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzZucjkN7Xil66Q4xRs85M1
 // ============================================
 const MOCK_DATA = {
     config: {
-        eventDate: '2026-03-01',
+        eventDate: '2027-02-28',
         eventName: '부산 갈맷길 100M',
         registrationOpen: true,
         maxParticipants: 500
